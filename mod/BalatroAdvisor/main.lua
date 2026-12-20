@@ -1,4 +1,4 @@
--- Balatro Advisor v5.0 - HUD, hotkeys, config UI and the background analysis runner
+-- Balatro Advisor CN v5.0.0-cn.1 - HUD, hotkeys, config UI and the background analysis runner
 -- Supports both desktop Steamodded (SMODS) and standalone embedded builds (iOS/Android game.love).
 
 if type(sendInfoMessage) ~= "function" then
@@ -2535,4 +2535,4 @@ function Game:update(dt)
 end
 
 sendInfoMessage("CN right sidebar ready (discard switching, click confirm, A key fallback)", "BalatroAdvisor")
-sendInfoMessage("Balatro Advisor v5.0 loaded (all 15 decks + Gold Stake + Auto-Endless quadrillion engine + AM-GM multi-copy + FastSim + quick actions)!", "BalatroAdvisor")
+sendInfoMessage("Balatro Advisor CN v5.0.0-cn.1 loaded", "BalatroAdvisor")

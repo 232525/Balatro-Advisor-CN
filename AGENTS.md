@@ -6,8 +6,8 @@ If a user pointed you to this repository and asked you to install **Balatro Advi
 
 ### macOS (Apple Silicon & Intel) or Linux / Steam Deck (Steam Proton)
 ```bash
-git clone https://github.com/fryezero/balatro-advisor.git
-cd balatro-advisor
+git clone https://github.com/232525/Balatro-Advisor-CN.git
+cd Balatro-Advisor-CN
 chmod +x scripts/install.sh scripts/create_macos_launcher.sh
 ./scripts/install.sh
 ```
@@ -26,8 +26,8 @@ chmod +x scripts/install.sh scripts/create_macos_launcher.sh
 
 ### Windows (PowerShell)
 ```powershell
-git clone https://github.com/fryezero/balatro-advisor.git
-cd balatro-advisor
+git clone https://github.com/232525/Balatro-Advisor-CN.git
+cd Balatro-Advisor-CN
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 - Pure PowerShell (no Python required). Auto-discovers Steam via registry + `libraryfolders.vdf`, installs Lovely `v0.10.0` (`winmm.dll`), Steamodded `26.1002.0` + `utils.lua` crash patch + Steam achievements enabled, `DVPreview v4.1.2`, and `BalatroAdvisor`.
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
    - **Linux (Proton):** `~/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/lovely/log/`
 4. **Confirm this line appears with zero errors:**
    ```
-   Balatro Advisor v3.3 loaded (all 15 decks + higher stakes + FastSim + quick actions + Dagger feeding)!
+   Balatro Advisor CN v5.0.0-cn.1 loaded
    ```
 
 ## 3. Common Pitfalls Already Handled by the Installer

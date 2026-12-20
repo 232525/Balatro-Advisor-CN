@@ -3,3 +3,16 @@ Thumbs.db
 *.log
 __pycache__/
 harness/results/
+# Local settings, credentials and builds
+.env
+.env.*
+sync_config.lua
+balatro_advisor_sync.lua
+sync_config.json
+*.ipa
+*.love
+*.jkr
+*.sav
+*.p12
+*.pem
+*.key

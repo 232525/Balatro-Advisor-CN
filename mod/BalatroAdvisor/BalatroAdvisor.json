@@ -1,9 +1,12 @@
 {
   "id": "balatro_advisor",
-  "name": "Balatro Advisor",
-  "author": ["Custom"],
-  "description": "In-game Balatro advisor: its own tested scoring engine, play and discard advice by chance of clearing the blind, shop advice by chance of clearing the coming Bosses, deck-building consumable use, Joker ordering, packs, tags and Boss Blinds.",
+  "name": "Balatro Advisor CN",
+  "author": [
+    "Frye",
+    "232525"
+  ],
+  "description": "Independent Simplified Chinese edition with in-game play advice, discard comparisons, shop and consumable suggestions, and optional auto-play.",
   "prefix": "advisor",
   "main_file": "main.lua",
-  "version": "5.0.0"
+  "version": "5.0.0-cn.1"
 }

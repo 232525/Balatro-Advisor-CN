@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 
+# GPL-3.0 patch material. See THIRD_PARTY_NOTICES.md.
 OLD_BLOCK = """        e.children[1].children[2]:remove()
         e.children[1].children[2] = nil
         if G.GAME.current_scoring_calculation.replace_ui then

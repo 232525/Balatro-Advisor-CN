@@ -80,6 +80,7 @@ function Find-BalatroGameDir {
 function Patch-Steamodded {
     param([string]$SmodsDir)
 
+    # GPL-3.0 patch material. See THIRD_PARTY_NOTICES.md.
     # 1. Patch src\utils.lua (DVPreview UIBox nil-hole crash fix)
     $utilsPath = Join-Path $SmodsDir "src\utils.lua"
     if (Test-Path $utilsPath) {
@@ -163,7 +164,7 @@ if (-not $OnlyMod -and (-not $GameDir -or -not (Test-Path $GameDir))) {
 if ($OnlyMod) {
     $source = Join-Path $RepoRoot "mod\BalatroAdvisor"
     $dest = Join-Path $ModsDir "BalatroAdvisor"
-    $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Extension -in ".lua", ".json" })
+    $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Extension -in ".lua", ".json" -or $_.Name -eq "LICENSE" })
     foreach ($name in "main.lua","advisor_engine.lua","sidebar_zh.lua","BalatroAdvisor.json","fast_sim.lua") {
         if ($name -notin $files.Name) { throw "Missing source file $name" }
     }

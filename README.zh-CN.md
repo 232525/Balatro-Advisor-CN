@@ -1,6 +1,6 @@
 # Balatro Advisor 中文优化版
 
-基于 [fryezero/balatro-advisor 的 v5.0.0 快照](https://github.com/fryezero/balatro-advisor/tree/610188db127ca63063e9187811c188860b43eed4)。分支 `codex/advisor-cn` 保留中文侧栏和独立的自动按钮。提交 `0772ed5` 对应优化前的本机版本。
+基于 [fryezero/balatro-advisor 的 v5.0.0 快照](https://github.com/fryezero/balatro-advisor/tree/610188db127ca63063e9187811c188860b43eed4)。中文优化版保留中文侧栏和独立的自动按钮。提交 `0772ed5` 对应搜索优化前的中文版本。
 
 ## 对局中怎么看
 
@@ -36,18 +36,18 @@
 
 1. 生成最多 20 组候选，覆盖同花、顺子、保留对子、不同弃牌张数及边缘牌的取舍。强制选择的牌仍受限制。
 2. 多于 4 组时，每组先抽样 24 次，最后一手直接出牌必输时先抽样 48 次。取前 4 组重新抽样，分别为 200 次或 500 次。每轮内各方案共用相同的模拟牌序，无放回抽取。暗牌位置先分配模拟身份。
-3. 只补一张且已用尽弃牌次数，手里无暗牌，剩余牌数不超过采样预算时，遍历每张余牌。这里只消除抽牌误差，算分依旧采用模拟器。
+3. 本次弃牌只补一张且弃完后没有剩余弃牌次数，手里无暗牌，剩余牌数不超过采样预算时，遍历每张余牌。这里只消除抽牌误差，算分依旧采用模拟器。
 4. 实战整轮预测使用 100 组样本手牌和 2000 次整轮模拟。商店等场景保留原开销。对比直接出牌和弃牌时沿用原有决策阈值。取消对已模拟的二次弃牌成功率的重复累乘。
 
 这是启发式搜索。初筛可能漏掉好方案，后续手牌采用快速估分，整轮模型也简化了留牌、抽牌消耗和小丑牌成长。显示的概率只能作参考，不能保证通关。
 
-## 这台电脑上的测试
+## 开发机上的离线测试
 
 使用游戏自带的 LuaJIT 和固定的模拟局面。每组预热一次，再换 12 个固定种子，记录 Engine.analyze 的中位耗时。关闭协程让出，不含渲染、状态轮询或实际等待时间。
 
 | 局面 | 优化前 | 优化后 |
 |---|---:|---:|
-| 截图中的对子，目标 450 分 | 17 ms | 145.5 ms |
+| 一对 5，目标 450 分 | 17 ms | 145.5 ms |
 | 追同花，剩两手 | 17 ms | 144 ms |
 | 最后一手，剩一次弃牌 | 8.5 ms | 101 ms |
 | 最后一手，剩两次弃牌 | 18 ms | 212 ms |
@@ -73,4 +73,4 @@ python -X utf8 tests/run_windows.py --bench
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -OnlyMod
 ```
 
-该命令先备份现有模组目录中的顶层文件到 `%LOCALAPPDATA%\BalatroModSetup\advisor-backup-时间戳`，保留已有的 config.lua，按文件校验哈希。需要恢复本次更新时，关闭游戏，将备份里的 advisor_engine.lua、main.lua、sidebar_zh.lua 复制回 `%APPDATA%\Balatro\Mods\BalatroAdvisor` 后重开。
+该命令先备份现有模组目录中的顶层文件到 `%LOCALAPPDATA%\BalatroModSetup\advisor-backup-时间戳`，保留已有的 config.lua，按文件校验哈希。需要恢复时，关闭游戏，将备份中的原文件复制回 `%APPDATA%\Balatro\Mods\BalatroAdvisor` 后重开。
