@@ -155,7 +155,7 @@ local function blind(r,title,line,bar)
     if which=="Boss" and r.boss_target then line("目标分数  "..fmt(r.boss_target)) end
     if r.boss_clear_p then bar("首领过关率",r.boss_clear_p) end
 end
-local function playing(r,title,line,bar,columns)
+local function playing(r,title,line,bar,columns,quick)
     local b,cr,d,a=r.best_play,r.cons_rec,r.best_discard,r.action
     if not b then title("正在分析",G.C.BLUE) return end
     local best=b.ordered_cards or b.cards
@@ -190,9 +190,8 @@ local function playing(r,title,line,bar,columns)
         if b.dumped and #b.dumped>0 then line("含顺带换掉的牌  "..cards(b.dumped))
         elseif d and not r.discard_options and (r.discards_left or 0)>0 then line("改弃 "..#d.discards.." 张预计 "..fmt(d.avg_ev).." 分") end
     end
-    local compare = r.discard_options and #r.discard_options > 0 and (a=="DISCARD" or a=="PLAY")
-        and not r.boss_sell and not (cr and cr.deck_improve)
-    if compare then
+    local options, active = quick.discard_rows(r)
+    if options then
         local round = d.clear_p ~= nil
         if a=="DISCARD" then
             if r.hands_left==1 and b.max and b.max<r.needed then
@@ -213,11 +212,11 @@ local function playing(r,title,line,bar,columns)
         end
         line("还差 "..fmt(r.needed).." 分",nil,0.22)
         columns("弃哪些牌","换后均分",round and "过关率" or "达标率",G.C.UI.TEXT_LIGHT)
-        for i, opt in ipairs(r.discard_options) do
+        for i, opt in ipairs(options) do
             local rate = opt.clear_p or opt.win_rate
             local list = cards(opt.discards):gsub("  "," ")
             columns(list,fmt(opt.avg_ev),rate and pct(rate) or "—",
-                i==1 and a=="DISCARD" and G.C.GOLD or G.C.WHITE)
+                i==active and G.C.GOLD or G.C.WHITE,i)
         end
     else
         if r.needed then line("过关还差  "..fmt(r.needed).." 分") end
@@ -360,11 +359,18 @@ function P.build(A,mode)
         if not s or s=="" then return end
         body[#body+1]=box(U.R,{align="cm",padding=0.01},{text(s,scale or 0.242,width-0.08,col)})
     end
-    local function columns(discard,avg,rate,col)
+    local function columns(discard,avg,rate,col,index)
         local function cell(s,w)
             return box(U.C,{align="cm",minw=w,padding=0},{text(s,0.22,w-0.03,col)})
         end
-        body[#body+1]=box(U.R,{align="cm",padding=0.01},
+        local row = {align="cm",padding=0.01}
+        if index and not (A.auto and A.auto.is_enabled()) then
+            row.button="advisor_discard_row_"..index
+            row.hover=true
+            row.r=0.04
+            row.colour={0.105,0.145,0.16,1}
+        end
+        body[#body+1]=box(U.R,row,
             {cell(discard,1.56),cell(avg,0.70),cell(rate,0.58)})
     end
     local function bar(s,p)
@@ -382,7 +388,7 @@ function P.build(A,mode)
     elseif r.is_blind_select then blind(r,title,line,bar)
     elseif r.is_shop then shop(r,title,line,bar)
     elseif r.is_pack then pack(r,title,line)
-    elseif mode=="HAND" then playing(r,title,line,bar,columns) end
+    elseif mode=="HAND" then playing(r,title,line,bar,columns,A.quick) end
     local labels={HAND="出牌助手",BLIND_SELECT="盲注建议",SHOP="商店建议",BUFFOON_PACK="小丑包",TAROT_PACK="秘术包",PLANET_PACK="天体包",STANDARD_PACK="标准包",SPECTRAL_PACK="幻灵包"}
     rows[1]=box(U.R,{align="cm",padding=0.005},{text(labels[mode] or "出牌助手",0.23,width,C.UI.TEXT_LIGHT)})
     rows[2]=box(U.R,{align="cm",r=0.085,minw=width,minh=0.39,padding=0.04,colour=tint},{text(heading,0.305,width-0.13)})

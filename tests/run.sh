@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MOD="$ROOT/mod/BalatroAdvisor"
 cd "$ROOT"
+luajit "$ROOT/tests/test_discard_switch.lua" "$MOD"
 luajit "$ROOT/tests/test_discard_search.lua" "$MOD"
 luajit "$ROOT/tests/test_fast_sim.lua" "$MOD"
 luajit "$ROOT/tests/test_joker_order.lua" "$MOD/advisor_engine.lua"

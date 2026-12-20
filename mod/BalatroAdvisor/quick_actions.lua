@@ -331,6 +331,17 @@ local function unprep(step)
 end
 
 -- Would the game's own button for this step be enabled right now?
+local function matches_selection(cards)
+    local selected = G.hand and G.hand.highlighted
+    if not selected or #selected ~= #cards then return false end
+    for _, c in ipairs(cards) do
+        local found = false
+        for _, h in ipairs(selected) do if h == c then found = true; break end end
+        if not found or not in_area(c, G.hand) then return false end
+    end
+    return true
+end
+
 local function allowed(step)
     local k = step.kind
     if k == "play" then
@@ -340,6 +351,7 @@ local function allowed(step)
     elseif k == "discard" then
         local n = G.hand and G.hand.highlighted and #G.hand.highlighted or 0
         return n > 0 and (G.GAME.current_round.discards_left or 0) > 0
+            and (not step.discard_index or matches_selection(step.cards))
     elseif k == "use" then
         return in_area(step.card, step.area) and can(step.card, "can_use_consumeable")
     elseif k == "sell" then
@@ -445,6 +457,40 @@ local function can_arm_now(mode)
     return ready() and not blocked() and D.fresh(mode)
 end
 
+-- One source of truth for the sidebar and the input handlers. Only a manual
+-- preselection carries an index. Never rewrite the engine's winning candidate.
+function QA.discard_rows(res)
+    if not res or (res.action ~= "DISCARD" and res.action ~= "PLAY") or res.boss_sell
+        or (res.cons_rec and res.cons_rec.deck_improve) or not res.best_discard
+        or not res.discard_options or #res.discard_options == 0 then return nil end
+    local index
+    if QA.armed then
+        if QA.armed.kind == "discard" then index = QA.armed.discard_index or 1 end
+    elseif res.action == "DISCARD" then
+        index = 1
+    end
+    return res.discard_options, index
+end
+
+function QA.select_discard(index, direction)
+    if not D or D.get_mode() ~= "HAND" or not can_arm_now("HAND") then return false end
+    local advisor = BALATRO_ADVISOR
+    if advisor.auto and advisor.auto.is_enabled() then return false end
+    local rows, current = QA.discard_rows(advisor.result)
+    if not rows or not G.hand or (G.GAME.current_round.discards_left or 0) < 1 then return false end
+    if direction then
+        local start = current or (direction > 0 and 0 or 1)
+        index = (start - 1 + direction) % #rows + 1
+    end
+    local cards = rows[index] and rows[index].discards
+    if not cards or #cards == 0 or #cards > ((G.hand.config or {}).highlighted_limit or 5) then return false end
+    for _, card in ipairs(cards) do if not in_area(card, G.hand) then return false end end
+    QA.want = nil
+    -- No Joker reordering, sorting, or commitment while browsing alternatives.
+    return arm_list({{kind = "discard", src = "second", label = "Discard",
+        cards = cards, discard_index = index}}, "HAND")
+end
+
 -- [1], [2] or [4] was pressed
 function QA.press(key)
     if not D then return false end
@@ -488,6 +534,10 @@ function QA.confirm()
         QA.disarm()
         return false
     end
+    if a.discard_index and not matches_selection(a.cards) then
+        QA.disarm()
+        return false
+    end
     if not ready() then return false end -- mid-animation: keep it armed
     if not allowed(a) then
         sound("cancel")
@@ -508,6 +558,8 @@ end
 
 -- Called every frame
 function QA.update()
+    local a = QA.armed
+    if a and a.discard_index and not matches_selection(a.cards) then QA.disarm() end
     local w = QA.want
     if not w or not D then return end
     local mode = D.get_mode()

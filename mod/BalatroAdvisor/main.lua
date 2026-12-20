@@ -2216,6 +2216,7 @@ if AutoPlay then
             BALATRO_ADVISOR.show_toast(title, sub, col, dur)
         end,
         on_toggle = function(enabled)
+            if enabled and QA.armed and QA.armed.discard_index then QA.disarm(true) end
             if not BALATRO_ADVISOR.headless then
                 if BALATRO_ADVISOR.hud or BALATRO_ADVISOR.mobile_dock then
                     BALATRO_ADVISOR.render_hud()
@@ -2280,6 +2281,31 @@ end
 --   [2] preselect the alternative (discard <-> play, sell <-> buy)
 --   [3] Sort Jokers / BP Micro    [4] Prep the suggested consumable
 --   [H] Hide/Show    [P] Toggle Calculator    [M] Ante8/Endless Mode
+-- Restrict shortcuts to the visible, expanded desktop comparison panel.
+local function choose_discard_row(index, direction)
+    local a = BALATRO_ADVISOR
+    local hud = a.hud
+    if not mod_config.enabled or a.collapsed or not hud or not hud.advisor_side
+        or not hud.states.visible or G.OVERLAY_MENU or G.ACTIVE_MOD_UI or G.deck_preview
+        or (G.CONTROLLER and (G.CONTROLLER.text_input_hook or
+            (G.CONTROLLER.dragging and G.CONTROLLER.dragging.target))) then return false end
+    return QA.select_discard(index, direction)
+end
+
+for i = 1, 3 do
+    G.FUNCS["advisor_discard_row_" .. i] = function() return choose_discard_row(i) end
+end
+
+local orig_button_press = Controller.button_press_update
+function Controller:button_press_update(button, dt)
+    local free = not self.frame_buttonpress and not (self.locks and self.locks.frame)
+        and not (self.button_registry and self.button_registry[button] and self.button_registry[button][1])
+    orig_button_press(self, button, dt)
+    if free and (button == "rightstick" or button == "leftstick") then
+        choose_discard_row(nil, button == "rightstick" and 1 or -1)
+    end
+end
+
 local orig_key_press = Controller.key_press_update
 function Controller:key_press_update(key, dt)
     orig_key_press(self, key, dt)
@@ -2302,7 +2328,11 @@ function Controller:key_press_update(key, dt)
     local mode = get_active_mode()
     if not mode then return end
 
-    if key == "h" then
+    if key == "tab" and mode == "HAND" then
+        if love.keyboard.isDown("lalt", "ralt", "lgui", "rgui", "lctrl", "rctrl") then return end
+        local reverse = love.keyboard.isDown("lshift", "rshift")
+        choose_discard_row(nil, reverse and -1 or 1)
+    elseif key == "h" then
         G.FUNCS.advisor_toggle_collapse()
     elseif key == "3" then
         G.FUNCS.advisor_sort_jokers()
@@ -2476,5 +2506,5 @@ function Game:update(dt)
     end
 end
 
-sendInfoMessage("CN right sidebar ready (Top 3 discard search)", "BalatroAdvisor")
+sendInfoMessage("CN right sidebar ready (Top 3 discard switching)", "BalatroAdvisor")
 sendInfoMessage("Balatro Advisor v5.0 loaded (all 15 decks + Gold Stake + Auto-Endless quadrillion engine + AM-GM multi-copy + FastSim + quick actions)!", "BalatroAdvisor")
