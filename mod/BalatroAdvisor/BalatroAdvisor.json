@@ -8,5 +8,5 @@
   "description": "Independent Simplified Chinese edition with in-game play advice, discard comparisons, shop and consumable suggestions, and optional auto-play.",
   "prefix": "advisor",
   "main_file": "main.lua",
-  "version": "5.0.0-cn.1"
+  "version": "5.0.0-cn.2"
 }

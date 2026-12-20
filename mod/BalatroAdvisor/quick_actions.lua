@@ -526,7 +526,7 @@ function QA.arm_src(src)
 end
 
 -- [Space]: press the game's button for the armed step
-function QA.confirm()
+function QA.confirm(strict_selection)
     local a = QA.armed
     if not a or not D then return false end
     local mode = D.get_mode()
@@ -534,7 +534,9 @@ function QA.confirm()
         QA.disarm()
         return false
     end
-    if a.discard_index and not matches_selection(a.cards) then
+    -- R3 is both preselect and confirm. Never submit a different hand on a second tap.
+    local expected = a.cards or a.targets
+    if (a.discard_index or strict_selection) and expected and #expected > 0 and not matches_selection(expected) then
         QA.disarm()
         return false
     end

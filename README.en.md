@@ -2,7 +2,9 @@
 
 [简体中文](README.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-An independent Simplified Chinese edition of [Frye’s Balatro Advisor](https://github.com/fryezero/balatro-advisor). Version 5.0.0-cn.1 adds a fixed desktop sidebar, deeper discard search and up to three discard alternatives. With the Simplified Chinese sidebar visible, click a row or cycle through it with Tab / Shift+Tab or R3 / L3. Press Space or click the armed button to confirm. Keyboard A toggles auto-play.
+An independent Simplified Chinese edition of [Frye’s Balatro Advisor](https://github.com/fryezero/balatro-advisor). Version 5.0.0-cn.2 adds a fixed desktop sidebar, deeper discard search and up to three discard alternatives. With the Simplified Chinese sidebar visible, click a row or cycle through it with Tab / Shift+Tab. Press Space or click the armed button to confirm. Keyboard A toggles auto-play.
+
+On a gamepad, tap the right stick (R3) to preselect a recommendation and tap it again to confirm. Tap the left stick (L3) to cycle discard options in the expanded Chinese sidebar. Each selected row is already armed, so one R3 tap confirms it. Hold R3 for 0.8 seconds to start or stop auto-play. Hold L3 for 0.8 seconds to collapse or expand the sidebar.
 
 The guide below is adapted from the upstream project. The CN changes were tested on Windows. Other platforms are unverified for this edition.
 
@@ -208,7 +210,7 @@ game actually produced. The harness never touches your real save, profile or Ste
 
 - **Verify the mod loaded:** Open the newest log in `<Mods>/lovely/log/` and look for:
   ```text
-  Balatro Advisor CN v5.0.0-cn.1 loaded
+  Balatro Advisor CN v5.0.0-cn.2 loaded
   ```
 - **macOS didn't load mods when launched from Steam:** On macOS, always launch via **`~/Applications/Balatro Modded.app`** (or `run_lovely_macos.sh`), because Steam's macOS launch strips `DYLD_INSERT_LIBRARIES`.
 - **Crash when starting a run (`engine/ui.lua:574: attempt to index field 'T' (a nil value)`):** Re-run the installer or apply `patches/smods-utils-nil-hole.patch` to `Mods/smods/src/utils.lua`.

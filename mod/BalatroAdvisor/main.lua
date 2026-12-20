@@ -1,4 +1,4 @@
--- Balatro Advisor CN v5.0.0-cn.1 - HUD, hotkeys, config UI and the background analysis runner
+-- Balatro Advisor CN v5.0.0-cn.2 - HUD, hotkeys, config UI and the background analysis runner
 -- Supports both desktop Steamodded (SMODS) and standalone embedded builds (iOS/Android game.love).
 
 if type(sendInfoMessage) ~= "function" then
@@ -1654,9 +1654,16 @@ local function sync_fixed_auto()
     local a = BALATRO_ADVISOR
     local on = AutoPlay.is_enabled()
     local current = a.auto_pill
-    if not current or current.auto_status ~= on or current.auto_room ~= G.ROOM_ATTACH then
+    local pad = Sidebar.gamepad()
+    if not current or current.auto_status ~= on or current.auto_room ~= G.ROOM_ATTACH or current.pad_hints ~= pad then
         a.hide_auto_pill()
-        local text = on and "[A] 停止" or "[A] 自动"
+        local text = (pad and "[长按R3] " or "[A] ") .. (on and "停止" or "自动")
+        local scale = 0.238
+        if pad then
+            local f = G.LANG.font
+            local units = f.FONT:getWidth(text) * f.squish * f.FONTSCALE / G.TILESIZE
+            scale = math.min(scale, 0.89 / math.max(units, 0.01))
+        end
         local def = {
             n = G.UIT.ROOT,
             config = {align = "cm", padding = 0.038, r = 0.09, colour = G.C.DYN_UI.DARK},
@@ -1665,13 +1672,13 @@ local function sync_fixed_auto()
                 config = {align = "cm", padding = 0.032, r = 0.07, minw = 0.96, minh = 0.35,
                     colour = on and G.C.RED or G.C.BOOSTER, button = "advisor_toggle_auto",
                     hover = true, emboss = 0.035},
-                nodes = {{n = G.UIT.T, config = {text = text, scale = 0.238, colour = G.C.UI.TEXT_LIGHT, shadow = true}}}
+                nodes = {{n = G.UIT.T, config = {text = text, scale = scale, colour = G.C.UI.TEXT_LIGHT, shadow = true}}}
             }}
         }
         current = UIBox{definition = def, config = {
             align = "tri", offset = {x = 0.83, y = 2.93}, major = G.ROOM_ATTACH, bond = "Weak"
         }}
-        current.auto_status, current.auto_room = on, G.ROOM_ATTACH
+        current.auto_status, current.auto_room, current.pad_hints = on, G.ROOM_ATTACH, pad
         a.auto_pill = current
     end
     local visible = not (G.OVERLAY_MENU or G.ACTIVE_MOD_UI or G.OVERLAY_TUTORIAL)
@@ -2215,8 +2222,8 @@ if AutoPlay then
         show_toast = function(title, sub, col, dur)
             BALATRO_ADVISOR.show_toast(title, sub, col, dur)
         end,
-        on_toggle = function(enabled)
-            if enabled and QA.armed and QA.armed.discard_index then QA.disarm(true) end
+        on_toggle = function()
+            QA.reset() -- do not carry a manual selection or pending request across a toggle
             if not BALATRO_ADVISOR.headless then
                 if BALATRO_ADVISOR.hud or BALATRO_ADVISOR.mobile_dock then
                     BALATRO_ADVISOR.render_hud()
@@ -2298,14 +2305,79 @@ for i = 1, 3 do
     G.FUNCS["advisor_discard_row_" .. i] = function() return choose_discard_row(i) end
 end
 
+-- R3 preselects, then confirms the same step. A tap fires only on release.
+-- Use real time: game speed and the controller's frame locks vary during scoring.
+local STICK_HOLD = 0.8
+local stick
+local function sticks_allowed(ctl)
+    return mod_config.enabled and not BALATRO_ADVISOR.headless
+        and G.STAGES and G.STAGE == G.STAGES.RUN and G.STATE ~= G.STATES.GAME_OVER
+        and not (G.OVERLAY_MENU or G.ACTIVE_MOD_UI or G.OVERLAY_TUTORIAL or G.screenwipe
+            or G.deck_preview or G.jokerdisplay_colour_picker or G.SETTINGS.paused
+            or ctl.text_input_hook or (ctl.dragging and ctl.dragging.target))
+        and not (love.window and love.window.hasFocus and not love.window.hasFocus())
+end
+
+local function update_stick(ctl, released)
+    local s = stick
+    if not s then return end
+    local pad = ctl.GAMEPAD and ctl.GAMEPAD.object
+    if not sticks_allowed(ctl) or pad ~= s.pad or (pad and pad.isConnected and not pad:isConnected())
+        or (not released and not ctl.held_buttons[s.button])
+        or s.auto ~= AutoPlay.is_enabled() or s.run ~= G.GAME then
+        stick = nil
+        return
+    end
+    local long = love.timer.getTime() - s.start >= STICK_HOLD
+    if not released and not long then return end
+    stick = nil
+    if long and s.button == "rightstick" then
+        -- Keep the stop switch available even during a locked scoring animation.
+        if s.auto or (not ctl.locked and s.mode and s.mode == get_active_mode()) then
+            G.FUNCS.advisor_toggle_auto()
+        end
+        return
+    end
+    if ctl.locked or not s.mode or s.mode ~= get_active_mode() then return end
+    if long then
+        G.FUNCS.advisor_toggle_collapse()
+    elseif not s.auto and s.armed == QA.armed and not (s.pending or QA.want)
+        and s.sig == compute_state_signature(s.mode) then
+        if s.button == "leftstick" then
+            choose_discard_row(nil, 1)
+        elseif s.armed then
+            QA.confirm(true)
+        else
+            QA.press("1")
+        end
+    end
+end
+
 local orig_button_press = Controller.button_press_update
 function Controller:button_press_update(button, dt)
+    local is_stick = button == "rightstick" or button == "leftstick"
+    local registered = self.button_registry and self.button_registry[button]
     local free = not self.frame_buttonpress and not (self.locks and self.locks.frame)
-        and not (self.button_registry and self.button_registry[button] and self.button_registry[button][1])
     orig_button_press(self, button, dt)
-    if free and (button == "rightstick" or button == "leftstick") then
-        choose_discard_row(nil, button == "rightstick" and 1 or -1)
+    if not is_stick or not AutoPlay then return end
+    if stick or (self.held_buttons.leftstick and self.held_buttons.rightstick) then
+        stick = nil
+        return
     end
+    local auto = AutoPlay.is_enabled()
+    local stopping = auto and button == "rightstick"
+    if not sticks_allowed(self) or (registered and registered[1])
+        or (not stopping and (not free or self.locked)) then return end
+    local mode = get_active_mode()
+    stick = {button = button, start = love.timer.getTime(), pad = self.GAMEPAD and self.GAMEPAD.object,
+        auto = auto, run = G.GAME, mode = mode, sig = compute_state_signature(mode),
+        armed = QA.armed, pending = QA.want}
+end
+
+local orig_button_release = Controller.button_release_update
+function Controller:button_release_update(button, dt)
+    orig_button_release(self, button, dt)
+    if stick and stick.button == button then update_stick(self, true) end
 end
 
 -- The controller event catches fast taps. Poll the physical A key as a fallback
@@ -2435,9 +2507,11 @@ function Game:update(dt)
         end)
     end
 
+    if stick then update_stick(G.CONTROLLER, false) end
     if AutoPlay then
         poll_auto_key()
-        AutoPlay.update(dt)
+        -- Don't let auto submit a move while the player is holding R3 to stop it.
+        AutoPlay.update(dt, stick and stick.auto and stick.button == "rightstick")
     end
 
     if not mod_config.enabled then
@@ -2470,6 +2544,10 @@ function Game:update(dt)
 
     if BALATRO_ADVISOR.mode ~= mode and BALATRO_ADVISOR.hud and BALATRO_ADVISOR.hud.advisor_side then
         BALATRO_ADVISOR.hide_hud()
+    end
+    local hud = BALATRO_ADVISOR.hud
+    if hud and hud.advisor_side and hud.pad_hints ~= Sidebar.gamepad() then
+        BALATRO_ADVISOR.render_hud()
     end
     -- Poll state signature at 10Hz instead of every frame
     BALATRO_ADVISOR.sig_poll_timer = BALATRO_ADVISOR.sig_poll_timer - (dt or 0.016)
@@ -2534,5 +2612,5 @@ function Game:update(dt)
     end
 end
 
-sendInfoMessage("CN right sidebar ready (discard switching, click confirm, A key fallback)", "BalatroAdvisor")
-sendInfoMessage("Balatro Advisor CN v5.0.0-cn.1 loaded", "BalatroAdvisor")
+sendInfoMessage("CN right sidebar ready (native L3/R3 controls, click confirm, A key fallback)", "BalatroAdvisor")
+sendInfoMessage("Balatro Advisor CN v5.0.0-cn.2 loaded", "BalatroAdvisor")

@@ -131,7 +131,7 @@ local function try_safe_fallback(mode, qa)
     return false
 end
 
-function Auto.update(dt)
+function Auto.update(dt, stop_pending)
     if not D then return end
 
     -- Track whether we are on a fresh run (resets win-overlay guard between runs)
@@ -167,8 +167,8 @@ function Auto.update(dt)
         return
     end
 
-    -- Hands-off while any overlay, pause screen, or mod config UI is open
-    if G.OVERLAY_MENU or G.ACTIVE_MOD_UI or (G.SETTINGS and G.SETTINGS.paused) then
+    -- Still process end-of-run guards above while the player holds R3 to stop.
+    if stop_pending or G.OVERLAY_MENU or G.ACTIVE_MOD_UI or (G.SETTINGS and G.SETTINGS.paused) then
         phase_timer = 0
         return
     end

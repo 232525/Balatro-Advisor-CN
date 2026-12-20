@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
    - **Linux (Proton):** `~/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/lovely/log/`
 4. **Confirm this line appears with zero errors:**
    ```
-   Balatro Advisor CN v5.0.0-cn.1 loaded
+   Balatro Advisor CN v5.0.0-cn.2 loaded
    ```
 
 ## 3. Common Pitfalls Already Handled by the Installer

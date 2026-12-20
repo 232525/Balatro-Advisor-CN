@@ -3,6 +3,9 @@ local P = {}
 function P.enabled()
     return G and G.SETTINGS and G.SETTINGS.language == "zh_CN"
 end
+function P.gamepad()
+    return G.CONTROLLER and G.CONTROLLER.HID and G.CONTROLLER.HID.controller == true or false
+end
 local words = {
     ["Enable Balatro Advisor"]="启用出牌助手", ["Strategy Goal Mode [M]"]="策略目标 [M]",
     ["Ante 8 Win"]="通关底注 8", ["Endless High-Score"]="无尽冲分",
@@ -22,6 +25,9 @@ local words = {
     ["SYNCING STEAM SAVE..."]="正在同步存档…",
 }
 function P.tr(s)
+    if P.enabled() and P.gamepad() and s=="Press [A] or click STOP AUTO anytime" then
+        return "长按右摇杆 0.8 秒即可停止"
+    end
     return P.enabled() and words[s] or s
 end
 local bosses = {
@@ -304,6 +310,8 @@ local actions={play="出牌",discard="弃牌",use="使用",buy="购买",sell="�
 local function controls(A,mode,r,add)
     local q=A.quick
     local o=q.options(mode,r)
+    local pad=P.gamepad()
+    local manual=not (A.auto and A.auto.is_enabled())
     local seen={}
     local function put(step,key)
         if not step or seen[step.src] then return end
@@ -317,6 +325,14 @@ local function controls(A,mode,r,add)
         elseif src=="second" and step.kind=="play" then label=r.action=="FARM_PLAY" and "赚收益" or "打杂牌"
         elseif src=="cons" and key~="1" then label=name(step.card) end
         local prefix=armed and (A.config.space_confirm~=false and "[空格] " or "已选 ") or (key and "["..key.."] " or "")
+        if pad then
+            prefix=""
+            if manual and armed then
+                prefix="[R3] 确认"
+            elseif manual and not q.armed and key=="1" then
+                prefix="[R3] "
+            end
+        end
         local col=armed and G.C.GREEN or step.kind=="discard" and G.C.RED or key=="1" and G.C.BLUE or G.C.GREY
         add(prefix..label,"advisor_arm_"..(src=="extra" and "recommended" or src),col)
     end
@@ -326,9 +342,9 @@ local function controls(A,mode,r,add)
         put(o.k4,"4")
         for _,src in ipairs({"play","second","cons","sell","buy","pick"}) do put(o.by_src[src]) end
     end
-    if r.joker_opt then add("[3] 排小丑","advisor_sort_jokers",G.C.ORANGE) end
+    if r.joker_opt then add(pad and "排小丑" or "[3] 排小丑","advisor_sort_jokers",G.C.ORANGE) end
     if A.save_sync and A.save_sync.is_configured() then add("同步","advisor_sync_now",G.C.BLUE) end
-    add("[H] 收起","advisor_toggle_collapse",G.C.GREY)
+    add(pad and "[长按L3] 收起" or "[H] 收起","advisor_toggle_collapse",G.C.GREY)
 end
 
 local function box(n,c,k) return {n=n,config=c,nodes=k} end
@@ -349,7 +365,7 @@ function P.build(A,mode)
             {text(s,0.255,w-0.10)})
     end
     if A.collapsed then
-        return root({box(U.R,{align="cm",padding=0},{button("[H] 展开助手","advisor_toggle_collapse",C.BLUE,1.95)})})
+        return root({box(U.R,{align="cm",padding=0},{button(P.gamepad() and "[长按L3] 展开助手" or "[H] 展开助手","advisor_toggle_collapse",C.BLUE,1.95)})})
     end
     local r=A.result or {}
     local body,rows,buttons={},{},{}
@@ -360,6 +376,9 @@ function P.build(A,mode)
         body[#body+1]=box(U.R,{align="cm",padding=0.01},{text(s,scale or 0.242,width-0.08,col)})
     end
     local function columns(discard,avg,rate,col,index)
+        if not index and P.gamepad() and not (A.auto and A.auto.is_enabled()) then
+            discard="[L3] 换一组"
+        end
         local function cell(s,w)
             return box(U.C,{align="cm",minw=w,padding=0},{text(s,0.22,w-0.03,col)})
         end
@@ -410,6 +429,7 @@ end
 function P.mount(A,mode)
     local hud=UIBox{definition=P.build(A,mode),config={align="tri",offset={x=0.55,y=3.62},major=G.ROOM_ATTACH,bond="Weak"}}
     hud.advisor_side=true
+    hud.pad_hints=P.gamepad()
     A.hud=hud
     P.visibility(hud)
 end
