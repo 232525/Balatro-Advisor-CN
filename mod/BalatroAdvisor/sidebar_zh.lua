@@ -155,7 +155,7 @@ local function blind(r,title,line,bar)
     if which=="Boss" and r.boss_target then line("目标分数  "..fmt(r.boss_target)) end
     if r.boss_clear_p then bar("首领过关率",r.boss_clear_p) end
 end
-local function playing(r,title,line,bar)
+local function playing(r,title,line,bar,columns)
     local b,cr,d,a=r.best_play,r.cons_rec,r.best_discard,r.action
     if not b then title("正在分析",G.C.BLUE) return end
     local best=b.ordered_cards or b.cards
@@ -172,7 +172,7 @@ local function playing(r,title,line,bar)
     elseif a=="DISCARD" and d then
         title("建议弃掉 "..#d.discards.." 张",G.C.ORANGE)
         line(cards(d.discards),G.C.WHITE,0.285)
-        line("换牌后预计  "..fmt(d.avg_ev).." 分",G.C.GOLD)
+        if not r.discard_options then line("换牌后预计  "..fmt(d.avg_ev).." 分",G.C.GOLD) end
         line("直接出"..hand(b.hand_name).."  "..score(b).." 分")
     elseif a=="DIG_PLAY" and r.best_dig then
         title("先打杂牌换牌",G.C.PURPLE)
@@ -188,10 +188,41 @@ local function playing(r,title,line,bar)
         line(cards(best),G.C.WHITE,0.285)
         line("预计得分  "..score(b),G.C.GOLD)
         if b.dumped and #b.dumped>0 then line("含顺带换掉的牌  "..cards(b.dumped))
-        elseif d and (r.discards_left or 0)>0 then line("改弃 "..#d.discards.." 张预计 "..fmt(d.avg_ev).." 分") end
+        elseif d and not r.discard_options and (r.discards_left or 0)>0 then line("改弃 "..#d.discards.." 张预计 "..fmt(d.avg_ev).." 分") end
     end
-    if r.needed then line("过关还差  "..fmt(r.needed).." 分") end
-    if r.clear_p and not r.boss_sell and a~="USE_CONSUMABLE" and not (cr and cr.deck_improve) then bar("本轮过关率",r.clear_p) end
+    local compare = r.discard_options and #r.discard_options > 0 and (a=="DISCARD" or a=="PLAY")
+        and not r.boss_sell and not (cr and cr.deck_improve)
+    if compare then
+        local round = d.clear_p ~= nil
+        if a=="DISCARD" then
+            if r.hands_left==1 and b.max and b.max<r.needed then
+                line("最后一手，直接出牌分不够",G.C.ORANGE,0.225)
+            elseif round and r.play_p and d.clear_p>=r.play_p+0.04 then
+                line("直接出牌过关率约 "..pct(r.play_p),G.C.ORANGE,0.225)
+            elseif (d.label or ""):find("flush draw") then
+                line("留同花色，争取凑同花",G.C.ORANGE,0.225)
+            elseif (d.label or ""):find("Straight") then
+                line("留下相近点数，争取凑顺子",G.C.ORANGE,0.225)
+            elseif (d.joker_bonus or 0)>=0.20 then
+                line("弃牌还有额外收益",G.C.ORANGE,0.225)
+            else
+                line("先换牌，保留出牌次数",G.C.ORANGE,0.225)
+            end
+        elseif r.play_p then
+            line("直接出牌过关率约 "..pct(r.play_p),G.C.GREEN,0.225)
+        end
+        line("还差 "..fmt(r.needed).." 分",nil,0.22)
+        columns("弃哪些牌","换后均分",round and "过关率" or "达标率",G.C.UI.TEXT_LIGHT)
+        for i, opt in ipairs(r.discard_options) do
+            local rate = opt.clear_p or opt.win_rate
+            local list = cards(opt.discards):gsub("  "," ")
+            columns(list,fmt(opt.avg_ev),rate and pct(rate) or "—",
+                i==1 and a=="DISCARD" and G.C.GOLD or G.C.WHITE)
+        end
+    else
+        if r.needed then line("过关还差  "..fmt(r.needed).." 分") end
+        if r.clear_p and not r.boss_sell and a~="USE_CONSUMABLE" and not (cr and cr.deck_improve) then bar("本轮过关率",r.clear_p) end
+    end
     if (r.boss_tip or ""):find("Slots FULL") then line("建议腾出消耗牌槽",G.C.GOLD) end
     if r.joker_opt and (r.joker_opt.gain or 0)>0 and not r.boss_tip then line("调整小丑顺序约加 "..fmt(r.joker_opt.gain).." 分") end
 end
@@ -329,6 +360,13 @@ function P.build(A,mode)
         if not s or s=="" then return end
         body[#body+1]=box(U.R,{align="cm",padding=0.01},{text(s,scale or 0.242,width-0.08,col)})
     end
+    local function columns(discard,avg,rate,col)
+        local function cell(s,w)
+            return box(U.C,{align="cm",minw=w,padding=0},{text(s,0.22,w-0.03,col)})
+        end
+        body[#body+1]=box(U.R,{align="cm",padding=0.01},
+            {cell(discard,1.56),cell(avg,0.70),cell(rate,0.58)})
+    end
     local function bar(s,p)
         line(s.."  "..pct(p),C.GOLD,0.255)
         local parts={}
@@ -344,7 +382,7 @@ function P.build(A,mode)
     elseif r.is_blind_select then blind(r,title,line,bar)
     elseif r.is_shop then shop(r,title,line,bar)
     elseif r.is_pack then pack(r,title,line)
-    elseif mode=="HAND" then playing(r,title,line,bar) end
+    elseif mode=="HAND" then playing(r,title,line,bar,columns) end
     local labels={HAND="出牌助手",BLIND_SELECT="盲注建议",SHOP="商店建议",BUFFOON_PACK="小丑包",TAROT_PACK="秘术包",PLANET_PACK="天体包",STANDARD_PACK="标准包",SPECTRAL_PACK="幻灵包"}
     rows[1]=box(U.R,{align="cm",padding=0.005},{text(labels[mode] or "出牌助手",0.23,width,C.UI.TEXT_LIGHT)})
     rows[2]=box(U.R,{align="cm",r=0.085,minw=width,minh=0.39,padding=0.04,colour=tint},{text(heading,0.305,width-0.13)})

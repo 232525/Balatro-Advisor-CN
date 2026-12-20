@@ -772,6 +772,8 @@ function Engine.generate_play_candidates(hand_cards, max_select, forced, jinfo, 
     local candidates = {}
     local seen = {}
     local limit_cands = ultra_fast and 6 or 36
+    local position = {}
+    for i, c in ipairs(hand_cards) do position[c] = i end
 
     local function add_cand(cards)
         if #candidates >= limit_cands then return end
@@ -791,7 +793,7 @@ function Engine.generate_play_candidates(hand_cards, max_select, forced, jinfo, 
             cards = merged
         end
         local ids = {}
-        for i, c in ipairs(cards) do ids[i] = c.sort_id or i end
+        for i, c in ipairs(cards) do ids[i] = position[c] or c.sort_id or i end
         table.sort(ids)
         local key = table.concat(ids, ",")
         if not seen[key] then
@@ -2102,12 +2104,16 @@ function Engine.optimize_jokers(best_cards, hand_cards, current_jokers, neutral_
 end
 
 -- Generate top 9 focused discard candidates
-local function generate_discard_candidates(hand_cards, max_discard, jinfo, for_discard)
+-- Extra candidates only for the initial decision. Rollouts keep their cheaper policy.
+local function generate_discard_candidates(hand_cards, max_discard, jinfo, for_discard, expanded)
+    local limit = expanded and 20 or 9
+    local position = {}
+    for i, c in ipairs(hand_cards) do position[c] = i end
     local candidates = {}
     local seen = {}
 
     local function add_discard_list(disc_list, label, extra_bonus)
-        if #candidates >= 9 then return end
+        if #candidates >= limit then return end
         local disc_set = {}
         local discards, keeps = {}, {}
         for _, c in ipairs(disc_list) do disc_set[c] = true end
@@ -2131,7 +2137,7 @@ local function generate_discard_candidates(hand_cards, max_discard, jinfo, for_d
             end
         end
         local ids = {}
-        for i, c in ipairs(discards) do ids[i] = c.sort_id or i end
+        for i, c in ipairs(discards) do ids[i] = position[c] end
         table.sort(ids)
         local key = table.concat(ids, ",")
         if not seen[key] then
@@ -2444,6 +2450,47 @@ local function generate_discard_candidates(hand_cards, max_discard, jinfo, for_d
         add_keep_set(keep, "Dig " .. k_dig .. " cards")
     end
 
+    if expanded then
+        -- Competing draws: do not let the first suit, rank or straight window
+        -- exclude the others. Only visible cards are grouped above.
+        for _, suit in ipairs(SUITS) do
+            if #by_suit[suit] >= 3 then
+                local keep = {}
+                for _, c in ipairs(by_suit[suit]) do keep[c] = true end
+                add_keep_set(keep, suit .. " flush draw")
+            end
+        end
+        for _, group in ipairs(groups) do
+            local keep = {}
+            for _, c in ipairs(group.cards) do keep[c] = true end
+            add_keep_set(keep, "Trips/FH draw")
+        end
+        for count = 4, 3, -1 do
+            for _, window in ipairs(STRAIGHT_WINDOWS) do
+                local keep, matched = {}, 0
+                for _, rank in ipairs(window) do
+                    if by_rank[rank] then
+                        keep[by_rank[rank][1]] = true
+                        matched = matched + 1
+                    end
+                end
+                if matched == count then add_keep_set(keep, "Straight draw") end
+            end
+        end
+        -- Vary both the discard size and the marginal card kept.
+        for swap = 0, #sorted_val - 1 do
+            for k = k_dig, 1, -1 do
+                local cut = #sorted_val - k
+                if swap <= cut then
+                    local disc = {}
+                    for i = 1, k do disc[i] = sorted_val[cut + i] end
+                    if swap > 0 then disc[1] = sorted_val[cut + 1 - swap] end
+                    add_discard_list(disc, "Dig " .. k .. " cards")
+                end
+                if #candidates >= limit then return candidates end
+            end
+        end
+    end
     return candidates
 end
 
@@ -2960,23 +3007,25 @@ function Engine.build_outlook(jokers_order, jinfo, needed, hands_left, discards_
         Engine.maybe_yield()
     end
 
-    return { base = base, improved = improved, final_base = final_base, final_improved = final_improved, n = n_samples, needed = needed, memo = {}, memo_frac = {} }
+    return { base = base, improved = improved, final_base = final_base, final_improved = final_improved, n = n_samples, trials = opts.trials or OUTLOOK_TRIALS, needed = needed, memo = {}, memo_frac = {} }
 end
 
 -- Which sampled hand each simulated round draws: one fixed table per sample count, shared by every
 -- outlook, so comparing two outlooks compares their scores and nothing else.
 local trial_tables = {}
 local TRIAL_HANDS, TRIAL_TRIES = 8, 4
-local function trial_table(n)
-    local tbl = trial_tables[n]
+local function trial_table(n, trials)
+    local key = n .. "/" .. trials
+    local tbl = trial_tables[key]
     if tbl then return tbl end
     tbl = {}
     local s = 20240229
-    for i = 1, OUTLOOK_TRIALS * TRIAL_HANDS * TRIAL_TRIES do
+    for i = 1, trials * TRIAL_HANDS * TRIAL_TRIES do
+        if i % 4096 == 0 then Engine.maybe_yield() end
         s = (s * 48271) % 2147483647
         tbl[i] = 1 + (s - 1) % n
     end
-    trial_tables[n] = tbl
+    trial_tables[key] = tbl
     return tbl
 end
 
@@ -2995,11 +3044,13 @@ function Engine.outlook_p(o, need, hands, discards)
 
     local base, improved, n = o.base, o.improved, o.n
     local f_base, f_imp = o.final_base, o.final_improved
-    local draws = trial_table(n)
+    local trials = o.trials or OUTLOOK_TRIALS
+    local draws = trial_table(n, trials)
     need = bucket * step
     hands = math.min(hands, TRIAL_HANDS)
     local wins, frac_sum = 0, 0
-    for t = 1, OUTLOOK_TRIALS do
+    for t = 1, trials do
+        if t % 512 == 0 then Engine.maybe_yield() end
         local rem, d = need, discards
         local prev_i = -1
         for h = 1, hands do
@@ -3026,7 +3077,7 @@ function Engine.outlook_p(o, need, hands, discards)
         end
         frac_sum = frac_sum + ((rem <= 0 or need <= 0) and 1 or (1 - rem / need))
     end
-    local p, frac = wins / OUTLOOK_TRIALS, frac_sum / OUTLOOK_TRIALS
+    local p, frac = wins / trials, frac_sum / trials
     o.memo[key] = p
     o.memo_frac[key] = frac
     return p, frac
@@ -3191,30 +3242,32 @@ function Engine.plan_eye(hand_cards, jokers_order, jinfo, needed, hands_left, di
 end
 
 function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, needed, hands_left, discards_left, outlook)
+    if discards_left <= 0 then return nil end
     if not G.deck or not G.deck.cards or #G.deck.cards == 0 then return nil end
     local deck = G.deck.cards
     local deck_n = #deck
     local max_discard = math.min((G.hand and G.hand.config and G.hand.config.highlighted_limit) or 5, #hand_cards)
     if max_discard < 1 then return nil end
 
-    local candidates = generate_discard_candidates(hand_cards, max_discard, jinfo, true)
+    local candidates = generate_discard_candidates(hand_cards, max_discard, jinfo, true, FastSim ~= nil)
     if #candidates == 0 then return nil end
 
-    local has_hand_fd = false
+    local hidden = {}
     for _, c in ipairs(hand_cards) do
-        if c.facing == "back" then has_hand_fd = true; break end
+        if c.facing == "back" then hidden[#hidden + 1] = c end
     end
-    local pools = has_hand_fd and build_fair_unseen_pools(hand_cards, jinfo) or nil
+    local pools = #hidden > 0 and build_fair_unseen_pools(hand_cards, jinfo) or nil
     local blind_name = (G.GAME and G.GAME.blind and not G.GAME.blind.disabled and G.GAME.blind.name) or ""
     local is_serpent = (blind_name == "The Serpent")
 
     local next_discards_left = math.max(0, (discards_left or 1) - 1)
     local is_fatal_hand = (hands_left <= 1 and best_play and best_play.max < needed)
-    local SAMPLES = FastSim and (is_fatal_hand and 60 or 40) or (is_fatal_hand and 20 or 12)
+    local depth = FastSim and (is_fatal_hand and 500 or 200) or (is_fatal_hand and 20 or 12)
     local env_cache = FastSim and FastSim.make_env(jokers_order, next_discards_left, false) or nil
     local card_cache = {}
 
-    local best_disc = nil
+    local remaining = math.max(0, next_discards_left - 1)
+    local env2 = FastSim and FastSim.make_env(jokers_order, remaining, false) or nil
     local draw_source = (pools and #pools.unseen_all > 0) and pools.unseen_all or deck
     local pool = {}
     for i = 1, #draw_source do pool[i] = draw_source[i] end
@@ -3235,9 +3288,41 @@ function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, ne
         end
     end
 
-    for _, cand in ipairs(candidates) do
+    -- Use common random numbers across candidates. Sample every hidden slot
+    -- (even discarded slots) once per scenario, then draw without replacement.
+    -- Proxies let the second draw policy see simulated draws, never flip real cards.
+    local front = {}
+    for _, c in ipairs(pool) do front[c] = setmetatable({ facing = "front" }, { __index = c }) end
+    local function scenarios(n)
+        local rows = {}
+        local count = math.min(deck_n, (is_serpent and 3 or max_discard) * (next_discards_left > 0 and 2 or 1))
+        for t = 1, n do
+            local row, used = {}, {}
+            if pools then row.assign = sample_fair_hidden_map(hidden, pools, used) end
+            for i = 1, pool_n do
+                local j = Engine.random(i, pool_n)
+                pool[i], pool[j] = pool[j], pool[i]
+                if not used[pool[i]] then row[#row + 1] = front[pool[i]] end
+                if #row == count then break end
+            end
+            rows[t] = row
+            if t % 32 == 0 then Engine.maybe_yield() end
+        end
+        return rows
+    end
+
+    -- When only one card is drawn and no follow-up is possible, use every
+    -- remaining card once instead of sampling the same outcomes repeatedly.
+    local singles
+    if FastSim and not pools and next_discards_left == 0 and deck_n <= depth then
+        singles = {}
+        for i, c in ipairs(deck) do singles[i] = { front[c] } end
+    end
+    local function evaluate(cand, rows, index)
         -- On The Serpent, ANY discard draws exactly 3 cards!
         local k = is_serpent and math.min(3, deck_n) or math.min(#cand.discards, deck_n)
+        if k == 1 and singles then rows = singles end
+        local SAMPLES = #rows
         local total_ev, wins, upside_wins, max_seen = 0, 0, 0, 0
         local total_clear, total_clear2 = 0, 0
         local purple_count, hit_road_jacks, castle_matches, mail_matches = 0, 0, 0, 0
@@ -3251,34 +3336,12 @@ function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, ne
             end
         end
 
-        local kept_fds = {}
-        if has_hand_fd then
-            for _, kc in ipairs(cand.keeps) do
-                if kc.facing == "back" then kept_fds[#kept_fds + 1] = kc end
-            end
-        end
-
-        for _ = 1, SAMPLES do
+        for t, row in ipairs(rows) do
             local sim_hand = {}
-            local used = {}
-            local assign = (#kept_fds > 0 and pools) and sample_fair_hidden_map(kept_fds, pools, used) or nil
             for i, kc in ipairs(cand.keeps) do
-                sim_hand[i] = (assign and assign[kc]) or kc
+                sim_hand[i] = (row.assign and front[row.assign[kc]]) or kc
             end
-
-            local drawn = 0
-            local idx = 1
-            while drawn < k and idx <= pool_n do
-                local r = Engine.random(idx, pool_n)
-                pool[idx], pool[r] = pool[r], pool[idx]
-                local picked = pool[idx]
-                idx = idx + 1
-                if not used[picked] then
-                    used[picked] = true
-                    sim_hand[#sim_hand + 1] = picked
-                    drawn = drawn + 1
-                end
-            end
+            for i = 1, k do sim_hand[#sim_hand + 1] = row[i] end
 
             -- Pass allow_face_down = true + shared FastSim env/card cache (50x faster!)
             local sim_res = Engine.find_best_play(sim_hand, jokers_order, true, jinfo, needed, hands_left, next_discards_left, false, true, env_cache, card_cache)
@@ -3298,77 +3361,40 @@ function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, ne
             total_ev = total_ev + score
             local sample_win = (min_score >= needed)
             local sample_upside = (max_score >= needed)
+            local v = 0
             if outlook then
                 -- Apples-to-apples clear_p on the same 1-step outlook scale as play_p (no discard bias!)
-                local v = Engine.outlook_p(outlook, needed - score, hands_left - 1, next_discards_left)
-                if next_discards_left > 0 then
+                v = Engine.outlook_p(outlook, needed - score, hands_left - 1, next_discards_left)
+                if next_discards_left > 0 and k < #row then
                     local again = Engine.outlook_p(outlook, needed, hands_left, next_discards_left - 1)
                     if again > v then v = again end
                 end
                 total_clear = total_clear + v
-                local v_rank = v
-                if next_discards_left > 0 and not sample_win and idx <= pool_n then
-                    -- True 2-step discard rollout used to rank WHICH discard keep-set is best!
-                    local cands2 = generate_discard_candidates(sim_hand, max_discard, jinfo, true)
-                    local c2 = cands2[1]
-                    if c2 and #c2.discards > 0 then
-                        local k2 = is_serpent and math.min(3, pool_n - idx + 1) or math.min(#c2.discards, pool_n - idx + 1)
-                        if k2 > 0 then
-                            local sim_hand2 = {}
-                            for i2, kc2 in ipairs(c2.keeps) do sim_hand2[i2] = kc2 end
-                            local drawn2, idx2 = 0, idx
-                            while drawn2 < k2 and idx2 <= pool_n do
-                                local r2 = Engine.random(idx2, pool_n)
-                                pool[idx2], pool[r2] = pool[r2], pool[idx2]
-                                local p2 = pool[idx2]
-                                idx2 = idx2 + 1
-                                if not used[p2] then
-                                    sim_hand2[#sim_hand2 + 1] = p2
-                                    drawn2 = drawn2 + 1
-                                end
-                            end
-                            local res2 = Engine.find_best_play(sim_hand2, jokers_order, true, jinfo, needed, hands_left, math.max(0, next_discards_left - 1), false, true, env_cache, card_cache)
-                            local score2 = res2 and res2.ev or 0
-                            local min2 = res2 and res2.min or 0
-                            local max2 = res2 and res2.max or score2
-                            if max2 > max_seen then max_seen = max2 end
-                            if min2 >= needed then sample_win = true end
-                            if max2 >= needed then sample_upside = true end
-                            local v2 = Engine.outlook_p(outlook, needed - score2, hands_left - 1, math.max(0, next_discards_left - 1))
-                            if v2 > v_rank then v_rank = v2 end
-                        end
+            end
+            local v_rank = v
+            if next_discards_left > 0 and (outlook or is_fatal_hand) and not sample_win and k < #row then
+                local c2 = generate_discard_candidates(sim_hand, max_discard, jinfo, true)[1]
+                if c2 then
+                    local sim2 = {}
+                    for i, c in ipairs(c2.keeps) do sim2[i] = c end
+                    for i = 1, math.min(is_serpent and 3 or #c2.discards, #row - k) do
+                        sim2[#sim2 + 1] = row[k + i]
                     end
-                end
-                total_clear2 = total_clear2 + v_rank
-            elseif is_fatal_hand and next_discards_left > 0 and not sample_win and idx <= pool_n then
-                -- Fatal final hand with 2+ discards: check 2-step rollout for exact rescue win odds
-                local cands2 = generate_discard_candidates(sim_hand, max_discard, jinfo, true)
-                local c2 = cands2[1]
-                if c2 and #c2.discards > 0 then
-                    local k2 = is_serpent and math.min(3, pool_n - idx + 1) or math.min(#c2.discards, pool_n - idx + 1)
-                    if k2 > 0 then
-                        local sim_hand2 = {}
-                        for i2, kc2 in ipairs(c2.keeps) do sim_hand2[i2] = kc2 end
-                        local drawn2, idx2 = 0, idx
-                        while drawn2 < k2 and idx2 <= pool_n do
-                            local r2 = Engine.random(idx2, pool_n)
-                            pool[idx2], pool[r2] = pool[r2], pool[idx2]
-                            local p2 = pool[idx2]
-                            idx2 = idx2 + 1
-                            if not used[p2] then
-                                sim_hand2[#sim_hand2 + 1] = p2
-                                drawn2 = drawn2 + 1
-                            end
-                        end
-                        local res2 = Engine.find_best_play(sim_hand2, jokers_order, true, jinfo, needed, hands_left, math.max(0, next_discards_left - 1), false, true, env_cache, card_cache)
-                        if res2 then
-                            if (res2.max or 0) > max_seen then max_seen = res2.max end
-                            if (res2.min or 0) >= needed then sample_win = true end
-                            if (res2.max or 0) >= needed then sample_upside = true end
+                    local res = Engine.find_best_play(sim2, jokers_order, true, jinfo, needed, hands_left,
+                        remaining, false, true, env2, card_cache)
+                    if res then
+                        max_seen = math.max(max_seen, res.max or 0)
+                        sample_win = (res.min or 0) >= needed
+                        sample_upside = sample_upside or (res.max or 0) >= needed
+                        if outlook then
+                            local v2 = Engine.outlook_p(outlook, needed - res.ev, hands_left - 1, remaining)
+                            v_rank = math.max(v_rank, v2)
                         end
                     end
                 end
             end
+            total_clear2 = total_clear2 + v_rank
+            if t % 8 == 0 then Engine.maybe_yield() end
             if max_score > max_seen then max_seen = max_score end
             if sample_win then wins = wins + 1 end
             if sample_upside then upside_wins = upside_wins + 1 end
@@ -3379,11 +3405,7 @@ function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, ne
         local win_rate = wins / SAMPLES
         local upside_win_rate = upside_wins / SAMPLES
 
-        -- Multi-discard Expectimax: with 2+ discards left, cumulative win/hit odds across remaining discards!
-        local multi_win_rate = win_rate
-        if discards_left >= 2 and win_rate > 0 and win_rate < 0.99 then
-            multi_win_rate = 1 - ((1 - win_rate) ^ math.min(3, discards_left))
-        end
+        -- Wins already include a second draw when possible. Do not compound them again.
         -- Exact hypergeometric flush-draw credit when holding 3-4 of a suit with 2+ discards left
         local multi_draw_bonus = 0
         if discards_left >= 2 and cand.label and cand.label:find("flush draw") then
@@ -3411,32 +3433,49 @@ function Engine.evaluate_discards(hand_cards, best_play, jokers_order, jinfo, ne
 
         local clear_p = outlook and (total_clear / SAMPLES) or nil
         local clear_p2 = outlook and (total_clear2 / SAMPLES) or nil
-        local rank_metric
-        if is_fatal_hand and Config.fatal_rank_v2 == true then
-            -- win_rate already follows up with a second discard, so it is the chance of winning with the
-            -- discards left; compounding it again (multi_win_rate) saturates every option near 100%
-            rank_metric = win_rate * 1e15 + upside_win_rate * 1e12 + max_seen * 10 + avg_ev
-        elseif is_fatal_hand then
-            rank_metric = multi_win_rate * 1e15 + win_rate * 1e13 + upside_win_rate * 1e11 + max_seen * 10 + avg_ev
-        elseif clear_p2 then
-            -- Use 2-step rollout clear_p2 to rank discard candidates against each other (in 4% steps),
-            -- while keeping 1-step clear_p for apples-to-apples comparison against play_p!
-            rank_metric = math.floor(clear_p2 * 25 + 0.5) * 1e13 + avg_ev * (1 + joker_bonus)
-        else
-            rank_metric = avg_ev * (1 + 0.35 * multi_win_rate) * (1 + joker_bonus)
-        end
-
-        if not best_disc or rank_metric > best_disc.rank_metric then
-            best_disc = {
-                discards = cand.discards, keeps = cand.keeps, label = cand.label,
-                avg_ev = avg_ev, win_rate = win_rate, multi_win_rate = multi_win_rate,
-                upside_win_rate = upside_win_rate, max_seen = max_seen, clear_p = clear_p,
-                purple_count = purple_count, joker_bonus = joker_bonus, rank_metric = rank_metric,
-            }
-        end
+        return {
+            discards = cand.discards, keeps = cand.keeps, label = cand.label,
+            avg_ev = avg_ev, win_rate = win_rate, upside_win_rate = upside_win_rate,
+            max_seen = max_seen, clear_p = clear_p, rollout_p = clear_p2,
+            purple_count = purple_count, joker_bonus = joker_bonus,
+            index = index, samples = SAMPLES, candidates = #candidates, exact_draw = rows == singles,
+        }
     end
 
-    return best_disc
+    -- Compare probabilities before scores, even if endless-mode scores exceed 1e15.
+    local function better(x, y)
+        if is_fatal_hand then
+            if x.win_rate ~= y.win_rate then return x.win_rate > y.win_rate end
+            if x.upside_win_rate ~= y.upside_win_rate then return x.upside_win_rate > y.upside_win_rate end
+            if x.avg_ev ~= y.avg_ev then return x.avg_ev > y.avg_ev end
+        else
+            if outlook then
+                local a, b = math.floor(x.rollout_p * 25 + 0.5), math.floor(y.rollout_p * 25 + 0.5)
+                if a ~= b then return a > b end
+            end
+            local a, b = x.avg_ev * (1 + x.joker_bonus), y.avg_ev * (1 + y.joker_bonus)
+            if a ~= b then return a > b end
+        end
+        return x.index < y.index
+    end
+
+    -- Cheap screen, then independent samples for the finalists. Never compare
+    -- noisy screen scores directly with the final estimates.
+    local finalists = {}
+    if FastSim and #candidates > 4 then
+        local pilot = scenarios(is_fatal_hand and 48 or 24)
+        local ranked = {}
+        for i, cand in ipairs(candidates) do ranked[i] = evaluate(cand, pilot, i) end
+        table.sort(ranked, better)
+        for i = 1, 4 do finalists[i] = ranked[i].index end
+    else
+        for i = 1, #candidates do finalists[i] = i end
+    end
+    local rows, options = scenarios(depth), {}
+    for i, index in ipairs(finalists) do options[i] = evaluate(candidates[index], rows, index) end
+    table.sort(options, better)
+    while #options > 3 do table.remove(options) end
+    return options[1], options
 end
 
 -- Lean Play-as-Discard ("DIG PLAY") evaluator (FastSim 20-sample + shared cache!)
@@ -3641,17 +3680,17 @@ function Engine.analyze()
             end
         end
     end
-    local best_discard = nil
+    local best_discard, discard_options = nil, nil
     local outlook, play_p = nil, nil
     if not beats_blind and hands_left >= 2 and Config.round_solver ~= false then
-        outlook = Engine.build_outlook(eval_jokers, jinfo, needed, hands_left, discards_left)
+        outlook = Engine.build_outlook(eval_jokers, jinfo, needed, hands_left, discards_left, { samples = 100, trials = 2000 })
         if outlook then play_p = Engine.outlook_p(outlook, needed - best_play.ev, hands_left - 1, discards_left) end
         if mouth_lock_p ~= nil and play_p ~= nil then
             play_p = math.min(play_p, mouth_lock_p)
         end
     end
     if not beats_blind and discards_left > 0 then
-        best_discard = Engine.evaluate_discards(hand_cards, best_play, eval_jokers, jinfo, needed, hands_left, discards_left, outlook)
+        best_discard, discard_options = Engine.evaluate_discards(hand_cards, best_play, eval_jokers, jinfo, needed, hands_left, discards_left, outlook)
     end
 
     -- 5. Evaluate Dig Play when out of discards or protecting discards
@@ -3766,7 +3805,7 @@ function Engine.analyze()
         end
         if not want_discard and not solver_says_play and discards_left > 0 and best_discard then
             local gain_ratio = best_play.ev > 0 and (best_discard.avg_ev / best_play.ev) or 99
-            local eff_win_rate = best_discard.multi_win_rate or best_discard.win_rate or 0
+            local eff_win_rate = best_discard.win_rate or 0
             if hands_left <= 1 and best_play.max < needed then
                 want_discard = true
                 if eff_win_rate > 0 then
@@ -4011,6 +4050,7 @@ function Engine.analyze()
         beats_blind = beats_blind, best_play = best_play,
         joker_opt = joker_opt, card_opt = card_opt,
         best_discard = best_discard, best_dig = best_dig,
+        discard_options = discard_options, play_p = play_p,
         farm_rec = farm_rec, bp_micro_note = bp_micro_note,
         boss_tip = boss_tip, boss_sell = boss_sell,
         -- chance of clearing the blind if the recommended action is taken (nil when not estimated)

@@ -2476,5 +2476,5 @@ function Game:update(dt)
     end
 end
 
-sendInfoMessage("CN right sidebar ready", "BalatroAdvisor")
+sendInfoMessage("CN right sidebar ready (Top 3 discard search)", "BalatroAdvisor")
 sendInfoMessage("Balatro Advisor v5.0 loaded (all 15 decks + Gold Stake + Auto-Endless quadrillion engine + AM-GM multi-copy + FastSim + quick actions)!", "BalatroAdvisor")

@@ -1,3 +1,5 @@
+> **简体中文版**　[出牌及弃牌优化、实测结果与安装说明](README.zh-CN.md)。下文保留上游使用说明。
+
 # Balatro Advisor
 
 An in-game Steamodded advisor for **Balatro**. It recommends what to play and discard, played-card and Joker order, Tarot/Planet/Spectral uses, Shop buy/sell/swap/reroll decisions and Booster Pack picks, without leaving the game. Every recommendation comes from its own tested scoring engine and is measured by an autopilot harness that plays thousands of full runs.

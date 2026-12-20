@@ -159,6 +159,44 @@ if (-not $OnlyMod -and (-not $GameDir -or -not (Test-Path $GameDir))) {
     exit 1
 }
 
+# Standalone updates must preserve local settings, dependencies and unrelated files.
+if ($OnlyMod) {
+    $source = Join-Path $RepoRoot "mod\BalatroAdvisor"
+    $dest = Join-Path $ModsDir "BalatroAdvisor"
+    $files = @(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Extension -in ".lua", ".json" })
+    foreach ($name in "main.lua","advisor_engine.lua","sidebar_zh.lua","BalatroAdvisor.json","fast_sim.lua") {
+        if ($name -notin $files.Name) { throw "Missing source file $name" }
+    }
+    if (Test-Path -LiteralPath $dest) {
+        if ((Get-Item -LiteralPath $dest).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Refusing to overwrite a linked mod folder"
+        }
+        $backup = Join-Path $env:LOCALAPPDATA ("BalatroModSetup\advisor-backup-" + (Get-Date -Format "yyyyMMdd-HHmmss-fff"))
+        New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null
+        Write-Host "Backup: $backup"
+        foreach ($item in Get-ChildItem -LiteralPath $dest -Force -File) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked file: $($item.Name)" }
+            Copy-Item -LiteralPath $item.FullName -Destination $backup
+        }
+    } else {
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    }
+    foreach ($item in $files) {
+        $target = Join-Path $dest $item.Name
+        if (Test-Path -LiteralPath $target) {
+            if ($item.Name -eq "config.lua") { continue }
+            if ((Get-FileHash -LiteralPath $target).Hash -eq (Get-FileHash -LiteralPath $item.FullName).Hash) { continue }
+        }
+        Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $item.FullName).Hash) {
+            throw "Verification failed: $target"
+        }
+        Write-Host "Installed $($item.Name)"
+    }
+    Write-Host "BalatroAdvisor update verified."
+    return
+}
+
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("balatro-advisor-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
 New-Item -ItemType Directory -Path $ModsDir -Force | Out-Null
