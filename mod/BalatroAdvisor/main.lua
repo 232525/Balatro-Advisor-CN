@@ -72,6 +72,7 @@ local ConsumableAdvisor = load_mod_file("consumable_advisor.lua")
 local PackAdvisor = load_mod_file("pack_advisor.lua")
 local BlindAdvisor = load_mod_file("blind_advisor.lua")
 local QA = load_mod_file("quick_actions.lua")
+local Sidebar = load_mod_file("sidebar_zh.lua")
 local ok_auto, AutoPlay = pcall(load_mod_file, "auto_play.lua")
 if not ok_auto then AutoPlay = nil end
 local ok_sync, SaveSync = pcall(load_mod_file, "save_sync.lua")
@@ -1641,9 +1642,53 @@ function BALATRO_ADVISOR.hide_auto_pill()
     end
 end
 
+-- Keep a single desktop toggle alongside the consumable count. It belongs
+-- to the room, not the changing recommendation UI or the cards themselves.
+local function fixed_auto_control()
+    return not is_touch_ui() and Sidebar.enabled() and AutoPlay and G and G.STAGES
+        and G.STAGE == G.STAGES.RUN and G.ROOM_ATTACH and not BALATRO_ADVISOR.headless
+        and mod_config.enabled and G.STATE ~= G.STATES.GAME_OVER
+end
+
+local function sync_fixed_auto()
+    local a = BALATRO_ADVISOR
+    local on = AutoPlay.is_enabled()
+    local current = a.auto_pill
+    if not current or current.auto_status ~= on or current.auto_room ~= G.ROOM_ATTACH then
+        a.hide_auto_pill()
+        local text = on and "[A] 停止" or "[A] 自动"
+        local def = {
+            n = G.UIT.ROOT,
+            config = {align = "cm", padding = 0.038, r = 0.09, colour = G.C.DYN_UI.DARK},
+            nodes = {{
+                n = G.UIT.R,
+                config = {align = "cm", padding = 0.032, r = 0.07, minw = 0.96, minh = 0.35,
+                    colour = on and G.C.RED or G.C.BOOSTER, button = "advisor_toggle_auto",
+                    hover = true, emboss = 0.035},
+                nodes = {{n = G.UIT.T, config = {text = text, scale = 0.238, colour = G.C.UI.TEXT_LIGHT, shadow = true}}}
+            }}
+        }
+        current = UIBox{definition = def, config = {
+            align = "tri", offset = {x = 0.83, y = 2.93}, major = G.ROOM_ATTACH, bond = "Weak"
+        }}
+        current.auto_status, current.auto_room = on, G.ROOM_ATTACH
+        a.auto_pill = current
+    end
+    local visible = not (G.OVERLAY_MENU or G.ACTIVE_MOD_UI or G.OVERLAY_TUTORIAL)
+    current.states.visible = visible
+    current.states.collide.can = visible
+end
+
 -- Persistent floating STOP AUTO kill-switch while Auto Play is running between decision screens
 -- (e.g. during card animations, scoring, or Cash Out) so you can stop Auto at any millisecond!
 function BALATRO_ADVISOR.sync_auto_pill()
+    if fixed_auto_control() then
+        sync_fixed_auto()
+        return
+    end
+    if BALATRO_ADVISOR.auto_pill and BALATRO_ADVISOR.auto_pill.auto_room then
+        BALATRO_ADVISOR.hide_auto_pill()
+    end
     local need_pill = AutoPlay and AutoPlay.is_enabled()
         and not BALATRO_ADVISOR.headless
         and not BALATRO_ADVISOR.hud
@@ -1666,7 +1711,7 @@ function BALATRO_ADVISOR.sync_auto_pill()
         and math.min(2.85, math.max(2.15, get_mobile_right_space() - 0.72))
         or 2.15
     local btn_w = math.max(1.75, dock_w - 0.28)
-    local lbl = is_touch_ui() and "STOP AUTO" or "[A] STOP AUTO"
+    local lbl = is_touch_ui() and "STOP AUTO" or Sidebar.tr("[A] STOP AUTO")
     local def = {
         n = G.UIT.ROOT,
         config = {
@@ -1683,7 +1728,7 @@ function BALATRO_ADVISOR.sync_auto_pill()
                 n = G.UIT.R,
                 config = { align = "cm", padding = 0.02 },
                 nodes = {
-                    make_dock_button(lbl, "Auto Playing...", G.C.RED, "advisor_toggle_auto", btn_w, 0.90, 0.34),
+                    make_dock_button(lbl, Sidebar.enabled() and "正在自动操作" or "Auto Playing...", G.C.RED, "advisor_toggle_auto", btn_w, 0.90, 0.34),
                 },
             },
         },
@@ -1695,7 +1740,7 @@ function BALATRO_ADVISOR.sync_auto_pill()
         local x_off = math.max(0.14, (right_space - dock_w - 0.24) * 0.36)
         box_cfg = { align = "cr", offset = { x = x_off, y = 0 }, major = G.ROOM_ATTACH, bond = "Weak" }
     else
-        box_cfg = { align = "tri", offset = { x = -0.25, y = 0.25 }, major = G.ROOM_ATTACH, bond = "Weak" }
+        box_cfg = { align = "tri", offset = Sidebar.enabled() and { x = 0.55, y = 3.62 } or { x = -0.25, y = 0.25 }, major = G.ROOM_ATTACH, bond = "Weak" }
     end
 
     local ok, box = pcall(UIBox, { definition = def, config = box_cfg })
@@ -1706,7 +1751,7 @@ end
 
 function BALATRO_ADVISOR.render_hud()
     BALATRO_ADVISOR.hide_hud()
-    BALATRO_ADVISOR.hide_auto_pill()
+    if fixed_auto_control() then sync_fixed_auto() else BALATRO_ADVISOR.hide_auto_pill() end
     local mode = get_active_mode()
     if not mode or not G.jokers then return end
 
@@ -1715,6 +1760,12 @@ function BALATRO_ADVISOR.render_hud()
     -- On widescreen mobile, expand Balatro's collision hash margin so touches in the right dock always register
     if side_dock and G then
         G.DRAW_HASH_BUFF = math.max(G.DRAW_HASH_BUFF or 2, 8)
+    end
+
+    if not is_touch_ui() and Sidebar.enabled() and G.ROOM_ATTACH then
+        local ok, why = pcall(Sidebar.mount, BALATRO_ADVISOR, mode)
+        if ok then return end
+        sendErrorMessage("Advisor sidebar: "..tostring(why), "BalatroAdvisor")
     end
 
     -- Center info banner (hidden completely when collapsed in mobile side-dock mode for 0% board clutter)
@@ -1875,6 +1926,7 @@ end
 function BALATRO_ADVISOR.show_toast(title, subtitle, accent_colour, duration)
     if BALATRO_ADVISOR.headless or not G or not G.ROOM_ATTACH or not UIBox then return end
     BALATRO_ADVISOR.hide_toast()
+    title, subtitle = Sidebar.tr(title), Sidebar.tr(subtitle)
     local rows = {
         {
             n = G.UIT.R,
@@ -1974,7 +2026,7 @@ if has_smods then
 SMODS.current_mod.config_tab = function()
     local nodes = {
         create_toggle({
-            label = "Enable Balatro Advisor",
+            label = Sidebar.tr("Enable Balatro Advisor"),
             ref_table = mod_config,
             ref_value = "enabled",
             callback = function()
@@ -1983,26 +2035,26 @@ SMODS.current_mod.config_tab = function()
             end,
         }),
         create_option_cycle({
-            label = "Strategy Goal Mode [M]",
-            options = { "Ante 8 Win", "Endless High-Score" },
+            label = Sidebar.tr("Strategy Goal Mode [M]"),
+            options = { Sidebar.tr("Ante 8 Win"), Sidebar.tr("Endless High-Score") },
             current_option = (mod_config.goal_mode == "ENDLESS") and 2 or 1,
             opt_callback = "advisor_cycle_goal_mode",
             w = 4.2,
             scale = 0.8,
         }),
         create_toggle({
-            label = "[Space] confirms the preselected step",
+            label = Sidebar.tr("[Space] confirms the preselected step"),
             ref_table = mod_config,
             ref_value = "space_confirm",
         }),
         create_toggle({
-            label = "Safe-to-Farm Pre-Win Advice",
+            label = Sidebar.tr("Safe-to-Farm Pre-Win Advice"),
             ref_table = mod_config,
             ref_value = "safe_farm",
             callback = function() BALATRO_ADVISOR.last_sig = nil end,
         }),
         create_toggle({
-            label = "Blueprint / Brainstorm Phase Micro",
+            label = Sidebar.tr("Blueprint / Brainstorm Phase Micro"),
             ref_table = mod_config,
             ref_value = "bp_micro",
             callback = function() BALATRO_ADVISOR.last_sig = nil end,
@@ -2010,7 +2062,7 @@ SMODS.current_mod.config_tab = function()
     }
     if G and G.SETTINGS and G.SETTINGS.DV then
         nodes[#nodes + 1] = create_toggle({
-            label = "Live Score Calculator [P]",
+            label = Sidebar.tr("Live Score Calculator [P]"),
             ref_table = G.SETTINGS.DV,
             ref_value = "preview_score",
             callback = function()
@@ -2309,6 +2361,7 @@ local orig_game_update = Game.update
 function Game:update(dt)
     orig_game_update(self, dt)
 
+    Sidebar.visibility(BALATRO_ADVISOR.hud)
     -- The dev harness drives analysis itself and needs no HUD
     if BALATRO_ADVISOR.headless then return end
 
@@ -2351,8 +2404,15 @@ function Game:update(dt)
         BALATRO_ADVISOR.sig_poll_timer = 0
         return
     end
-    BALATRO_ADVISOR.hide_auto_pill()
+    if fixed_auto_control() then
+        sync_fixed_auto()
+    else
+        BALATRO_ADVISOR.hide_auto_pill()
+    end
 
+    if BALATRO_ADVISOR.mode ~= mode and BALATRO_ADVISOR.hud and BALATRO_ADVISOR.hud.advisor_side then
+        BALATRO_ADVISOR.hide_hud()
+    end
     -- Poll state signature at 10Hz instead of every frame
     BALATRO_ADVISOR.sig_poll_timer = BALATRO_ADVISOR.sig_poll_timer - (dt or 0.016)
     if BALATRO_ADVISOR.sig_poll_timer <= 0 or BALATRO_ADVISOR.mode ~= mode then
@@ -2416,4 +2476,5 @@ function Game:update(dt)
     end
 end
 
+sendInfoMessage("CN right sidebar ready", "BalatroAdvisor")
 sendInfoMessage("Balatro Advisor v5.0 loaded (all 15 decks + Gold Stake + Auto-Endless quadrillion engine + AM-GM multi-copy + FastSim + quick actions)!", "BalatroAdvisor")
