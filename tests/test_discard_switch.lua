@@ -82,3 +82,79 @@ G.GAME.chips=0
 G.FUNCS.advisor_discard_row_2(); space(); space()
 assert(commits==1 and not qa.armed and G.hand.highlighted[1]==h[4])
 print("discard switching tests passed")
+-- Read the callback from the rendered green button, just as an actual UI click would.
+local function confirm_button()
+    for _,row in ipairs(a.hud.definition.nodes) do
+        for _,cell in ipairs(row.nodes or {}) do
+            local label=cell.nodes and cell.nodes[1] and cell.nodes[1].config.text
+            if label and label:find("[空格]",1,true) then
+                local callback=assert(G.FUNCS[cell.config.button])
+                return function() callback(cell) end
+            end
+        end
+    end
+    error("expected a confirmation button")
+end
+qa.block=nil
+G.FUNCS.advisor_discard_row_3()
+local clicked=confirm_button()
+clicked()
+assert(commits==2 and not qa.armed and #G.hand.highlighted==3 and G.hand.highlighted[1]==h[5],
+    "click must confirm the selected third discard rather than reselect the first")
+qa.block=nil
+local plays=0
+G.FUNCS.play_cards_from_highlighted=function() plays=plays+1 end
+G.FUNCS.advisor_arm_play()
+assert(plays==0 and qa.armed.kind=="play")
+confirm_button()()
+assert(plays==1 and not qa.armed)
+qa.block=nil
+G.FUNCS.advisor_discard_row_2()
+G.GAME.chips=123
+confirm_button()()
+assert(not qa.armed and commits==2)
+G.GAME.chips=0
+-- Shop actions use the separate "extra" callback. Check a real two-click flow.
+local leaves=0
+G.STATES.SHOP="SHOP"
+G.STATE="SHOP"
+G.shop_jokers={cards={}}
+G.shop={}
+G.FUNCS.toggle_shop=function() leaves=leaves+1 end
+Game:update(.001)
+a.result_sig=a.last_sig
+a.delay_timer=0
+a.result={action="SKIP",is_shop=true}
+a.render_hud()
+G.FUNCS.advisor_arm_recommended()
+assert(leaves==0 and qa.armed.src=="extra")
+confirm_button()()
+assert(leaves==1 and not qa.armed)
+qa.block=nil
+
+-- Test in-game A polling without sending physical input or taking a game action.
+G.STAGES={RUN=1}
+G.STAGE=1
+G.C.DYN_UI={DARK={}}
+local down,focus=false,true
+love.window={hasFocus=function() return focus end}
+love.keyboard.isScancodeDown=function(k) return k=="a" and down end
+local function frame(held)
+    down=held
+    Game:update(.001)
+end
+local function press_a() Controller:key_press_update("a",.001) end
+local auto=a.auto
+frame(false)
+frame(true); assert(auto.is_enabled(),"missing keyboard event should use physical A")
+frame(true); press_a(); frame(true); assert(auto.is_enabled(),"held A must not toggle twice")
+frame(false); down=true; press_a(); frame(true); assert(not auto.is_enabled(),"one event and poll must toggle once")
+frame(false)
+Controller.text_input_hook={}
+frame(true); Controller.text_input_hook=nil; frame(true); assert(not auto.is_enabled())
+frame(false); G.OVERLAY_MENU={}; frame(true); G.OVERLAY_MENU=nil; frame(true); assert(not auto.is_enabled())
+frame(false); focus=false; frame(true); focus=true; frame(true); assert(not auto.is_enabled())
+frame(false); alt=true; frame(true); alt=false; frame(true); assert(not auto.is_enabled())
+frame(false); press_a(); frame(false); assert(auto.is_enabled(),"short key tap")
+press_a(); frame(false); assert(not auto.is_enabled())
+print("mouse confirmation and A input tests passed")

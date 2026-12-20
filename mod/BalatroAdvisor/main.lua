@@ -341,7 +341,7 @@ end
 
 -- Panel button text with its hotkey: "[1] ..." for the recommended step, "[2]"/"[4]" for the
 -- alternatives, and "[Space] ..." once that button's step is preselected and waiting for confirmation.
--- On touch devices (iOS/Android), tapping an armed button a second time confirms it directly!
+-- Click the armed button again to confirm, or use Space on desktop.
 local function hk(src, text)
     local a = QA.armed
     if a and a.src == src then
@@ -2237,12 +2237,17 @@ if AutoPlay then
 end
 
 -- Panel buttons: clicking one preselects its step, exactly like its hotkey.
--- On touch devices (iOS/Android), tapping an already-armed button confirms it directly!
+-- A second click on the armed button confirms exactly what Space would commit,
+-- including any manually selected discard row. Never prepare a new step on failure.
+local function confirm_button(src)
+    if not QA.armed or QA.armed.src ~= src then return false end
+    if not is_touch_ui() and mod_config.space_confirm == false then return false end
+    QA.confirm()
+    return true
+end
+
 local function arm_or(src, fallback)
-    if is_touch_ui() and QA.armed and QA.armed.src == src then
-        QA.confirm()
-        return
-    end
+    if confirm_button(src) then return end
     if not QA.arm_src(src) then fallback() end
 end
 
@@ -2264,10 +2269,7 @@ G.FUNCS.advisor_arm_buy = function(e) arm_or("buy", G.FUNCS.advisor_focus_buy) e
 G.FUNCS.advisor_arm_sell = function(e) arm_or("sell", G.FUNCS.advisor_focus_sell) end
 G.FUNCS.advisor_arm_pick = function(e) arm_or("pick", G.FUNCS.advisor_prep_pack_pick) end
 G.FUNCS.advisor_arm_recommended = function(e)
-    if is_touch_ui() and QA.armed and QA.armed.src == "extra" then
-        QA.confirm()
-        return
-    end
+    if confirm_button("extra") then return end
     QA.press("1")
 end
 
@@ -2306,9 +2308,38 @@ function Controller:button_press_update(button, dt)
     end
 end
 
+-- The controller event catches fast taps. Poll the physical A key as a fallback
+-- for layouts/input methods that do not deliver an "a" press to the controller.
+-- Share one latch so an event + poll, or a held key, never toggles twice.
+local auto_key_held = false
+local function auto_key_press(ctl)
+    if auto_key_held then return end
+    auto_key_held = true
+    if not AutoPlay or not G or not G.STAGES or G.STAGE ~= G.STAGES.RUN
+        or G.OVERLAY_MENU or G.ACTIVE_MOD_UI or G.OVERLAY_TUTORIAL or G.screenwipe
+        or (G.SETTINGS and G.SETTINGS.paused) or (ctl and ctl.text_input_hook)
+        or G.jokerdisplay_colour_picker or (love.window and love.window.hasFocus and not love.window.hasFocus())
+        or love.keyboard.isDown("lalt", "ralt", "lctrl", "rctrl", "lgui", "rgui") then return end
+    G.FUNCS.advisor_toggle_auto()
+end
+
+local function poll_auto_key()
+    local kb = love and love.keyboard
+    if not kb or not kb.isDown or is_touch_ui() then return end
+    if (kb.isScancodeDown and kb.isScancodeDown("a")) or kb.isDown("a") then
+        auto_key_press(G.CONTROLLER)
+    else
+        auto_key_held = false
+    end
+end
+
 local orig_key_press = Controller.key_press_update
 function Controller:key_press_update(key, dt)
     orig_key_press(self, key, dt)
+    if key == "a" then
+        auto_key_press(self)
+        return
+    end
     if self.text_input_hook or G.OVERLAY_MENU or G.ACTIVE_MOD_UI then return end
 
     if key == "p" then
@@ -2317,10 +2348,6 @@ function Controller:key_press_update(key, dt)
     end
     if key == "m" then
         G.FUNCS.advisor_toggle_goal_mode()
-        return
-    end
-    if key == "a" then
-        G.FUNCS.advisor_toggle_auto()
         return
     end
 
@@ -2409,6 +2436,7 @@ function Game:update(dt)
     end
 
     if AutoPlay then
+        poll_auto_key()
         AutoPlay.update(dt)
     end
 
@@ -2506,5 +2534,5 @@ function Game:update(dt)
     end
 end
 
-sendInfoMessage("CN right sidebar ready (Top 3 discard switching)", "BalatroAdvisor")
+sendInfoMessage("CN right sidebar ready (discard switching, click confirm, A key fallback)", "BalatroAdvisor")
 sendInfoMessage("Balatro Advisor v5.0 loaded (all 15 decks + Gold Stake + Auto-Endless quadrillion engine + AM-GM multi-copy + FastSim + quick actions)!", "BalatroAdvisor")
